@@ -1,0 +1,43 @@
+name: Render British English sermon
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/render-sermon.yml'
+      - 'sermons/why-war-doesnt-exist/**'
+permissions:
+  contents: read
+concurrency:
+  group: render-sermon-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  render:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install speech and mastering dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng ffmpeg
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'kokoro==0.9.4' soundfile
+      - name: Render and master
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+        run: python sermons/why-war-doesnt-exist/render.py
+      - name: Upload audio and transcript
+        uses: actions/upload-artifact@v4
+        with:
+          name: why-war-doesnt-exist-en-GB
+          path: sermons/why-war-doesnt-exist/output/
+          if-no-files-found: error
+          retention-days: 7
