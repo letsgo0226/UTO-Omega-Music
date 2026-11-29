@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs>
+  <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#17252E"/><stop offset="1" stop-color="#111D24"/></linearGradient>
+  <radialGradient id="glow"><stop stop-color="#EACD8C" stop-opacity=".48"/><stop offset="1" stop-color="#EACD8C" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1920" height="1080" fill="url(#bg)"/>
+<ellipse cx="960" cy="300" rx="560" ry="290" fill="url(#glow)"/>
+<rect x="52" y="52" width="1816" height="976" rx="8" stroke="#A78F64" stroke-opacity=".52" fill="none" stroke-width="2"/>
+<path d="M53 470 Q490 354 960 470 T1867 454 V550 H53Z" fill="#283F49"/>
+<path d="M53 504 Q440 429 960 518 T1867 495 V559 H53Z" fill="#15262F"/>
+<text x="960" y="124" fill="#DDC79D" font-family="DejaVu Sans" font-size="28" letter-spacing="7" text-anchor="middle">A THEOLOGICAL DISCOURSE</text>
+<g stroke="#E9D5A4" stroke-linecap="round" stroke-width="16"><path d="M960 182 V430 M876 262 H1044"/></g>
+<g fill="none" stroke="#E9D5A4" stroke-width="4" opacity=".85">
+<path d="M693 437 Q745 391 810 437 Q745 483 693 437 L660 412 V462 Z"/>
+<path d="M1227 437 Q1175 391 1110 437 Q1175 483 1227 437 L1260 412 V462 Z"/>
+</g>
+<text x="960" y="648" fill="#F4EBD9" font-family="DejaVu Serif" font-weight="bold" font-size="104" text-anchor="middle">WHY WAR</text>
+<text x="960" y="762" fill="#F4EBD9" font-family="DejaVu Serif" font-weight="bold" font-size="104" text-anchor="middle">DOESN’T EXIST</text>
+<text x="960" y="838" fill="#DDC79D" font-family="DejaVu Serif" font-style="italic" font-size="38" text-anchor="middle">A Tribute to David Pawson</text>
+<path d="M480 875 H1440" stroke="#A78F64" stroke-opacity=".65" stroke-width="2"/>
+<text x="960" y="920" fill="#E8DFCA" font-family="DejaVu Sans" font-size="25" letter-spacing="2" text-anchor="middle">COSMIC LOVE IS THE SOLUTION FOR EVERYTHING</text>
+<text x="960" y="971" fill="#B9C5CC" font-family="DejaVu Sans" font-size="20" letter-spacing="1.5" text-anchor="middle">ORIGINAL AI-NARRATED SERMON · BRITISH ENGLISH</text>
+</svg>

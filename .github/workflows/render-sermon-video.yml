@@ -1,0 +1,83 @@
+name: Render sermon YouTube video
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/render-sermon-video.yml'
+      - 'sermon-video/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sermon-video-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  render:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the verified original sermon audio
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api /repos/letsgo0226/UTO-Omega-Music/actions/artifacts/15326961563/zip > source.zip
+          echo '1dc5fe77b514f9c5d896896dbf906c3f7c21c33f59f1f37ca9c9e170450dd1f9  source.zip' | sha256sum -c -
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import shutil
+          root=Path('source')
+          root.mkdir()
+          with ZipFile('source.zip') as z:
+              for name in ('why_war_doesnt_exist.wav','sermon.txt','render-report.json'):
+                  matches=[n for n in z.namelist() if Path(n).name==name]
+                  assert len(matches)==1, (name,matches)
+                  entry=z.getinfo(matches[0])
+                  assert 0 < entry.file_size < 200_000_000
+                  with z.open(entry) as a, (root/name).open('wb') as b:
+                      shutil.copyfileobj(a,b)
+          PY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install local video and subtitle tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg librsvg2-bin fonts-dejavu-core
+          python -m pip install 'faster-whisper==1.1.1' 'huggingface-hub==0.34.4' 'requests==2.32.5'
+          python -m pip check
+          python -c 'from faster_whisper import WhisperModel; print("Whisper import OK")'
+      - name: Render cover, captions and video
+        run: |
+          mkdir -p video-output
+          rsvg-convert -w 1920 -h 1080 sermon-video/cover.svg -o video-output/cover.png
+          python sermon-video/captions.py
+          duration=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 source/why_war_doesnt_exist.wav)
+          ffmpeg -hide_banner -nostdin -y -loop 1 -framerate 24 -i video-output/cover.png -i source/why_war_doesnt_exist.wav -i video-output/english.srt -map 0:v:0 -map 1:a:0 -map 2:s:0 -c:v libx264 -preset veryfast -tune stillimage -crf 20 -pix_fmt yuv420p -c:a aac -b:a 192k -c:s mov_text -metadata:s:s:0 language=eng -t "$duration" -movflags +faststart video-output/why_war_doesnt_exist.mp4
+          cp source/sermon.txt video-output/sermon.txt
+          cp source/render-report.json video-output/audio-render-report.json
+          ffprobe -v error -show_format -show_streams -of json video-output/why_war_doesnt_exist.mp4 > video-output/video-report.json
+          python - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          j=json.loads(Path('video-output/video-report.json').read_text())
+          streams={s['codec_type']:s for s in j['streams']}
+          assert streams['video']['codec_name']=='h264'
+          assert streams['video']['width']==1920 and streams['video']['height']==1080
+          assert streams['audio']['codec_name']=='aac'
+          assert streams['subtitle']['codec_name']=='mov_text'
+          original=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1','source/why_war_doesnt_exist.wav']))
+          assert abs(float(j['format']['duration'])-original)<1.5, (j['format']['duration'],original)
+          PY
+      - name: Upload YouTube-ready files for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: why-war-doesnt-exist-youtube
+          path: video-output/
+          if-no-files-found: error
+          retention-days: 7
