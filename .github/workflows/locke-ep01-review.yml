@@ -1,4 +1,4 @@
-name: Locke philosophy EP01 review video
+name: Locke philosophy EP01 narrated review
 on:
   pull_request:
     branches: [main]
@@ -10,67 +10,135 @@ permissions:
 jobs:
   render:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      OMP_NUM_THREADS: '4'
     steps:
-      - name: Install open-source rendering dependencies
+      - name: Install rendering dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk python3-pil
-      - name: Render educational review cut
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk espeak-ng python3-venv
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/pip install --disable-pip-version-check 'kokoro==0.9.4' 'misaki[zh]>=0.8.2,<1' soundfile pillow opencc-python-reimplemented
+      - name: Render narrated review
         run: |
           cat > render.py <<'PY'
-          from PIL import Image, ImageDraw, ImageFont
           from pathlib import Path
-          import subprocess, json, textwrap, shutil
-          out=Path("output");out.mkdir(exist_ok=True)
-          work=Path("frames");work.mkdir(exist_ok=True)
-          slides=[["政治哲學經典導讀 EP.01","私人財產與公共權力","從洛克《政府論》理解政治資金的法律與哲學問題。","個人學術討論｜非個案違法認定"],["01｜自然狀態","自由、平等與自然法","自然狀態不必然是戰爭狀態。","缺乏共同裁判者，使權利爭議難以公正解決。"],["02｜自然權利","權利也伴隨義務","洛克認為人應保存自身，並在可能時保存他人。","不得任意侵害他人的生命、自由及財物。"],["03｜私人財產","勞動、取得與限制","勞動與自然物結合，是洛克的財產取得論證。","不得浪費、為他人留下足夠且同樣良好之資源。"],["04｜政治共同體","同意與公共權威","個人將自然法的執行權交由共同體。","政府應保障權利，而非服務私人任意權力。"],["05｜時事閱讀：公開說法","不募款是否等於沒有政治獻金？","中央社 2026/09/04 報導：王妃表示不募款、不設政治獻金專戶。","此為受訪說法，並非官方專戶查核結果。","來源：中央社 2026/09/04"],["06｜時事閱讀：媒體描述","區分支持、贊助與法律認定","《鏡報》2026/11/20 將小商人描述為贊助王妃參選者。","該報導未交代具體金額、金流或契約。","媒體描述不等於法律認定；不能據此認定違法。"],["07｜法律概念","政治獻金的實質","政治獻金可能涵蓋無償財物及其他具經濟價值的利益。","義工服務屬法定例外；收受政治獻金須先取得專戶許可。","《政治獻金法》第2、10條｜實際適用須個案認定"],["08｜尚待釐清","不能以疑問代替證據","是否確有給付？誰支付？是借貸、無償資助，還是獨立支出？","尚未核實金流、契約、專戶及當事人完整回應。","可能合法；也可能需要主管機關釐清。"],["09｜思想實驗","合法財產與政治自由","假設三位候選人分別以自有資金、私人贊助及小額捐款參選。","若均合法，政治平等是否仍涉及資源與資訊差異？","此為一般化思想實驗，非對個案的暗示。"],["10｜哲學反思","公共監督與私人自由","透明制度能否保障政治平等？","若揭露義務過度，又是否影響私人自由、隱私與政治參與？","同一標準應適用於所有候選人。"],["11｜哲學結語","讓問題回到政治哲學","私人財產的正當性，是否足以構成公共權力的正當性？","公共監督不以違法為前提；認定違法則須充分證據。","參考：中央社、鏡報、全國法規資料庫｜AI輔助製作"]]
+          import json, math, re, subprocess
+          import numpy as np
+          import soundfile as sf
+          import torch
+          from PIL import Image, ImageDraw, ImageFont
+          from kokoro import KPipeline, KModel
+          from opencc import OpenCC
+          SECTIONS = [["序｜一百元的哲學問題","假設一個人從自己的口袋裡拿出一百元，購買一本洛克的《政府論》，我們大概不會對此產生太多政治哲學上的疑問。\n然而，假如他將同一筆錢用於支持某位政治人物，事情似乎就變得有趣了。\n錢仍然是同一筆錢，但它與公共權力之間的關係，似乎已經有所不同。\n私人財產的正當性，是否能夠直接推及私人財產對公共政治權力所產生的影響？"],["一｜自然狀態與政治平等","洛克認為，人類在自然狀態中原則上具有自由與平等的地位，並受到自然法的規範。\n自然狀態並不必然是一種戰爭狀態。只是，當每個人都可以自行判斷何謂正義時，我們可能會發現，每個人所理解的正義恰巧都對自己十分有利。\n由於缺乏具有共同權威的裁判者，人們可能因個別判斷而對彼此的權利產生不同理解。\n這也是人們建立政治社會的重要理由之一。"],["二｜自然權利與私人財產","洛克以勞動混合理論說明私人財產的取得何以可能具有正當性，同時提出不得浪費，以及應為他人留下足夠且同樣良好之資源等條件。\n然而，即使一個人對其私人財產具有正當的所有權，是否也意味著其可以不受任何限制地將私人財產轉化為政治影響力？\n我們可以擁有自己的錢包，但錢包的所有權，是否也包含對公共權力的某種支配權？\n這似乎涉及自然權利、政治自由與公共利益之間的關係。"],["三｜以近期臺灣地方選舉為例","二〇二六年九合一地方選舉中，據民視新聞十一月二十八日的報導，桃園市議員當選人王妃的競選方式，引發了我的一些哲學思考。\n根據中央通訊社二〇二六年九月四日的報導，王妃曾表示此次參選不會募款，亦不會設立政治獻金專戶。她也表示將選舉補助款捐給流浪動物團體。\n然而，《鏡報》二〇二六年十一月二十日的報導，則將網紅小商人描述為贊助其參選的金主。\n這兩項資訊未必互相矛盾，也不足以證明當事人違法，卻使我想到一項看似簡單、實則值得探討的法律問題：\n不募款，是否就意味著沒有收受政治獻金？\n依據《政治獻金法》第二條，政治獻金的認定並不限於公開募集金錢，亦可能涉及其他具有經濟價值的利益；義工服務等不在其內。第十條規定，須經許可設立專戶後始得收受政治獻金。\n一筆資金可以有不同的名稱，但它的法律性質，恐怕不能單憑名稱決定。\n目前尚無充分事證確認上述競選協助的實際金流、支付方式及法律關係，也未核實實際專戶紀錄。因此，本文不對當事人的行為作出法律判斷，而僅以此作為政治哲學的討論起點。"],["四｜私人財產與公共權力","根據洛克的政治哲學，政府的正當性建立於政治共同體成員的同意，而政府存在的目的，在於保障人民的權利及公共利益。\n由此，或許可以區分兩種不同的正當性：\n第一，私人財產的取得與使用所具有的正當性。\n第二，公共政治權力的形成與行使所具有的正當性。\n假設一位公民以其合法取得的私人財產支持某位候選人，那麼，這種私人財產的使用固然可能具有正當性，但是否也需要受到一定程度的公共規範，以確保政治自由與公民平等之間的相容性？\n反過來說，倘若政治獻金制度對私人財產的使用施加過度限制，是否也可能妨礙公民的政治參與及自然權利？\n政治哲學的困難，或許正在於我們有時必須同時保障兩種看似彼此衝突、卻各自具有合理性的自由。"],["五｜政治平等的可能意義","民主政治的平等，是否僅在於每一位公民擁有平等的投票權？\n投票時，每個人或許都只有一張選票；但在投票以前，每個人所能運用的政治資源，卻未必相同。\n這是否意味著，政治平等也涉及政治資源的取得方式、政治權力形成的過程，以及公共監督的可能性？\n如果政治獻金的透明化能夠使私人財產權與公共權力之間的關係更加明確，那麼，政治獻金制度是否可以被理解為一種協調私人自由與公共利益的制度安排？"],["六｜哲學討論","第一，合法性與政治正當性是否必然相同？\n第二，私人財產權是否包含不受限制地影響政治活動的自由？\n第三，公民在政治上的平等，是否僅意味著投票權的平等？\n第四，政治獻金制度如何兼顧財產權、言論自由與公共利益？\n第五，洛克《政府論》的政治哲學，是否足以為現代民主政治中的上述問題提供合理的解答？\n洛克自然不可能預見今日的網路社群及競選宣傳方式。然而，有趣的是，當我們面對這些現代政治現象時，竟然仍有必要重新打開他的《政府論》。\n我想，政治哲學經典的閱讀價值，或許正在於使我們不僅能夠理解政治事件，也能夠進一步理解政治事件背後所涉及的普遍原理。\n提出一個疑問，並不等於已經知道答案。\n公共監督的正當性，不以被監督者確實違法為前提；然而，認定他人違法，則必須以充分的證據為前提。"],["結語｜學術聲明","本文為個人哲學閱讀心得與學術討論，並非對任何特定人士的違法指控。上述現代政治制度的討論屬於筆者由洛克思想所作的延伸，並非洛克原典中的直接主張。本影片採用人工智慧合成旁白。新聞及法律資料請參見影片描述欄。"]]
+          SOURCES = "時事及法律資料（2026-12-01 查閱）\n中央社 2026-09-04 https://www.cna.com.tw/news/aloc/202609040254.aspx\n鏡報 2026-11-20 https://prod.mirrordaily.news/story/99203\n民視新聞 2026-11-28 https://www.ftvnews.com.tw/news/detail/2026B28W0640\n全國法規資料庫 https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0020049\n媒體轉述不等於法律認定；金流、契約、專戶紀錄未核實。\nAI 旁白：Kokoro-82M-v1.1-zh / zm_010（Apache-2.0 模型；非真人聲音仿製）\nhttps://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh\n"
+          OUT=Path("output"); OUT.mkdir(exist_ok=True)
+          FR=Path("frames"); FR.mkdir(exist_ok=True)
+          R=24000; FPS=24; FRAME=R//FPS
+          MODEL="hexgrad/Kokoro-82M-v1.1-zh"
+          VOICE="zm_010"
+          torch.set_num_threads(4)
+          model=KModel(repo_id=MODEL).to("cpu").eval()
+          pipe=KPipeline(lang_code="z",repo_id=MODEL,model=model)
+          cc=OpenCC("t2s")
           font="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
           def F(n): return ImageFont.truetype(font,n,index=3)
-          def wrap(draw,s,f,width):
-              result=[]; line=""
+          def split(s):
+              # Keep every source character and avoid long phoneme sequences.
+              bits=re.findall(r'[^，。！？；：、\n]+[，。！？；：、]?|[，。！？；：、]',s)
+              result=[]; buf=""
+              for bit in bits:
+                  if len(buf)+len(bit)>48 and buf:
+                      result.append(buf);buf=""
+                  buf+=bit
+                  if re.search(r'[。！？]$',bit):
+                      result.append(buf);buf=""
+              if buf:result.append(buf)
+              assert "".join(result)==s.replace("\n","")
+              return [x for x in result if x]
+          def wrap(draw,s,f,w):
+              lines=[]; b=""
               for ch in s:
-                  if line and draw.textlength(line+ch,font=f)>width:
-                      result.append(line);line=ch
-                  else: line+=ch
-              return result+[line]
-          def stamp(t):
-              return f"{t//3600:02d}:{t//60%60:02d}:{t%60:02d},000"
-          subs=[]
-          for i,s in enumerate(slides):
-              im=Image.new("RGB",(1280,720),"#101C2C");d=ImageDraw.Draw(im)
-              d.rectangle((60,56,69,126),fill="#D9B87C")
-              d.text((90,62),s[0],font=F(27),fill="#D9B87C")
-              d.text((90,141),s[1],font=F(48),fill="#F6F1E8")
-              y=240
-              for line in s[2:]:
-                  for row in wrap(d,line,F(33),1090):
-                      d.text((90,y),row,font=F(33),fill="#E4E9F1");y+=49
-                  y+=17
-              assert y<=620,(i,y)
-              d.line((90,635,1190,635),fill="#43556A",width=2)
-              d.text((90,653),"LOCKE  /  POLITICAL PHILOSOPHY",font=F(20),fill="#A7B6C6")
-              d.text((1090,653),f"{i+1:02d} / 12",font=F(20),fill="#A7B6C6")
-              im.save(work/f"{i:02d}.png")
-              if i==0: im.save(out/"thumbnail.png")
-              subs.append(f"{i+1}\n{stamp(i*30)} --> {stamp((i+1)*30)}\n"+"\n".join(s)+"\n")
-          (out/"captions.srt").write_text("\n".join(subs),encoding="utf-8")
-          (out/"sources.txt").write_text("來源與查核日期：2026-12-01\nJohn Locke — Two Treatises of Government.\n中央社 2026-09-04 https://www.cna.com.tw/news/aloc/202609040254.aspx\n鏡報 2026-11-20 https://prod.mirrordaily.news/story/99203\n政治獻金法 https://law.moj.gov.tw/LawClass/LawAll.aspx?PCode=D0020049\n學術導讀，非法律意見或違法指控；尚未查證金流、契約、專戶、完整回應。公開倉庫草稿與 Actions artifacts 不等於私人文件；發布前須人工審核。\n",encoding="utf-8")
-          (out/"script.txt").write_text("\n\n".join("\n".join(s) for s in slides),encoding="utf-8")
-          lst=work/"concat.txt"
-          lst.write_text("".join(f"file '{i:02d}.png'\nduration 30\n" for i in range(len(slides)))+"file '11.png'\n")
-          subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",str(lst),"-t","360","-r","24","-c:v","libx264","-preset","veryfast","-crf","22","-pix_fmt","yuv420p","-movflags","+faststart",str(out/"locke-ep01-review.mp4")],check=True)
-          meta=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_format","-show_streams","-of","json",str(out/"locke-ep01-review.mp4")]))
-          assert abs(float(meta["format"]["duration"])-360)<1
-          assert meta["streams"][0]["width"]==1280 and meta["streams"][0]["height"]==720
-          (out/"validation.json").write_text(json.dumps({"duration":meta["format"]["duration"],"width":1280,"height":720,"slides":len(slides),"audio":"none","status":"technical validation only; editorial review required"},indent=2))
+                  if b and draw.textlength(b+ch,font=f)>w:
+                      lines.append(b);b=""
+                  b+=ch
+              return lines+[b]
+          def draw_card(section,text,path,idx,total):
+              im=Image.new("RGB",(1920,1080),"#101C2C")
+              d=ImageDraw.Draw(im)
+              d.rectangle((95,85,105,175),fill="#D9B87C")
+              d.text((135,88),"洛克《政府論》｜政治哲學",font=F(40),fill="#D9B87C")
+              d.text((135,210),section,font=F(62),fill="#F6F1E8")
+              lines=wrap(d,text,F(60),1640)
+              assert len(lines)<=6
+              y=420
+              for line in lines:
+                  d.text((135,y),line,font=F(60),fill="#E4E9F1");y+=87
+              d.line((135,930,1785,930),fill="#43556A",width=3)
+              d.text((135,955),"JOHN LOCKE / POLITICAL PHILOSOPHY",font=F(28),fill="#A7B6C6")
+              d.text((1650,955),f"{idx:02d}/{total:02d}",font=F(28),fill="#A7B6C6")
+              im.save(path)
+          def timestamp(samples):
+              t=round(samples*1000/R)
+              return f"{t//3600000:02d}:{t//60000%60:02d}:{t//1000%60:02d},{t%1000:03d}"
+          def chaptime(samples):
+              t=samples//R
+              return f"{t//60:02d}:{t%60:02d}"
+          chunks=[(title,chunk) for title,body in SECTIONS for paragraph in body.splitlines() for chunk in split(paragraph)]
+          assert chunks
+          audio=[]; frames=[]; subtitles=[]; cursor=0; chapters=[]; previous=None
+          for i,(title,chunk) in enumerate(chunks):
+              if title!=previous:
+                  chapters.append(chaptime(cursor)+" "+title);previous=title
+              parts=[]
+              for item in pipe(cc.convert(chunk),voice=VOICE,speed=0.93):
+                  if item.audio is None: raise RuntimeError("Missing speech")
+                  parts.append(item.audio.detach().cpu().numpy().astype(np.float32).reshape(-1))
+              if not parts: raise RuntimeError("Empty speech")
+              voice=np.concatenate(parts)
+              assert np.all(np.isfinite(voice)) and np.max(np.abs(voice))>0.001
+              # Natural brief pauses; integer frame/sample alignment.
+              pad=int(R*(0.36 if chunk.endswith(("。","？","！")) else 0.16))
+              length=math.ceil((len(voice)+pad)/FRAME)*FRAME
+              wav=np.pad(voice,(0,length-len(voice)))
+              audio.append(wav)
+              name=f"{i:03d}.png"
+              draw_card(title,chunk,FR/name,i+1,len(chunks))
+              frames.append(f"file '{name}'\nduration {length/R:.9f}\n")
+              subtitles.append(f"{i+1}\n{timestamp(cursor)} --> {timestamp(cursor+len(voice))}\n{chunk}\n")
+              cursor+=length
+              print(f"Generated {i+1}/{len(chunks)}",flush=True)
+          # End card: source references by publisher/date, full URLs in description.
+          end="資料來源：中央社（9月4日）、鏡報（11月20日）、民視新聞（11月28日）及全國法規資料庫。"
+          name="end.png"
+          draw_card("資料來源｜非違法認定",end,FR/name,len(chunks),len(chunks))
+          audio.append(np.zeros(R*5,dtype=np.float32));cursor+=R*5
+          frames.append("file 'end.png'\nduration 5\nfile 'end.png'\n")
+          draw_card("私人財產與公共權力","從洛克《政府論》探討政治獻金的正當性",OUT/"thumbnail.png",1,1)
+          sf.write(OUT/"narration.wav",np.concatenate(audio),R,subtype="PCM_16")
+          (FR/"concat.txt").write_text("".join(frames),encoding="utf-8")
+          (OUT/"captions.srt").write_text("\n".join(subtitles),encoding="utf-8")
+          (OUT/"script.txt").write_text("\n\n".join(t+"\n"+b for t,b in SECTIONS),encoding="utf-8")
+          (OUT/"sources.txt").write_text(SOURCES,encoding="utf-8")
+          (OUT/"description.txt").write_text("從一百元的思想實驗出發，探討洛克《政府論》、私人財產、政治平等與公共權力。\n\n"+"\n".join(chapters)+"\n\n"+SOURCES+"\n學術討論，非對特定人士的違法指控。AI合成旁白。",encoding="utf-8")
+          subprocess.run(["ffmpeg","-y","-v","error","-f","concat","-safe","0","-i",str(FR/"concat.txt"),"-i",str(OUT/"narration.wav"),"-t",str(cursor/R),"-r",str(FPS),"-c:v","libx264","-preset","veryfast","-crf","21","-pix_fmt","yuv420p","-af","loudnorm=I=-16:TP=-1.5:LRA=11","-ar","48000","-c:a","aac","-b:a","192k","-movflags","+faststart",str(OUT/"locke-ep01-narrated-review.mp4")],check=True)
+          meta=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_format","-show_streams","-of","json",str(OUT/"locke-ep01-narrated-review.mp4")]))
+          v=next(s for s in meta["streams"] if s["codec_type"]=="video")
+          a=next(s for s in meta["streams"] if s["codec_type"]=="audio")
+          assert (v["width"],v["height"])==(1920,1080)
+          assert int(a["sample_rate"])==48000
+          assert abs(float(meta["format"]["duration"])-cursor/R)<0.5
+          (OUT/"validation.json").write_text(json.dumps({"duration_seconds":cursor/R,"caption_count":len(chunks),"resolution":"1920x1080","voice":VOICE,"model":MODEL,"audio_sample_rate":48000,"status":"technical checks only; human pronunciation, factual and editorial review required"},indent=2))
           
           PY
-          /usr/bin/python3 render.py
-      - name: Upload review artifact
+          .venv/bin/python render.py
+      - name: Upload review artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: locke-ep01-review
+          name: locke-ep01-narrated-review
           path: output/
           retention-days: 7
           if-no-files-found: error
