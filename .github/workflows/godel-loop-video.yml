@@ -16,16 +16,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Validate renderer
-        run: bash -n projects/godel-loop/render.sh
-      - name: Render uploaded FLAC
+      - name: Install dependencies
         run: |
-          test -s projects/godel-loop/Godel-Loop.flac
           command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
-          bash projects/godel-loop/render.sh projects/godel-loop/Godel-Loop.flac
+          python3 -m venv /tmp/piano-env
+          /tmp/piano-env/bin/pip install numpy==2.2.6 pillow==11.3.0
+      - name: Render piano edition
+        run: |
+          mkdir -p output
+          /tmp/piano-env/bin/python projects/godel-loop/piano.py projects/godel-loop/Godel-Loop.flac output/Godel-Loop-Piano.mp4
+          ffprobe -v error -show_format -show_streams -of json output/Godel-Loop-Piano.mp4 > output/verification.json
+          ffmpeg -v error -ss 10 -i output/Godel-Loop-Piano.mp4 -frames:v 1 output/thumbnail.png
       - uses: actions/upload-artifact@v4
         with:
-          name: godel-loop-video
+          name: godel-loop-piano
           path: output/
           retention-days: 3
           if-no-files-found: error
