@@ -6,7 +6,8 @@ from piano_transcription_inference import PianoTranscription, load_audio, sample
 src=sys.argv[1]; out=Path(sys.argv[2]); out.mkdir(exist_ok=True)
 _, midi, _ = predict(src)
 midi.write(str(out/'basic-pitch.mid'))
-audio,_=load_audio(src,sr=sample_rate,mono=True)
+import subprocess, numpy as np
+audio=np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-i',src,'-ac','1','-ar',str(sample_rate),'-f','f32le','-']),dtype=np.float32).copy()
 PianoTranscription(device='cpu').transcribe(audio,str(out/'piano-model.mid'))
 def notes(m):
     return sorted([n for i in m.instruments if not i.is_drum for n in i.notes if 21<=n.pitch<=108],key=lambda n:n.start)
