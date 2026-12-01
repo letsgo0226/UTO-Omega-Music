@@ -1,6 +1,8 @@
 import sys, subprocess, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 src,out=sys.argv[1:3]
+import json
+notes=json.load(open(sys.argv[3]))['notes']
 rate=22050; fps=30; W,H=1920,1080
 audio=np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-i',src,'-f','f32le','-ac','1','-ar',str(rate),'-']),dtype=np.float32)
 n=8192; win=np.hanning(n); freq=np.fft.rfftfreq(n,1/rate)
@@ -15,13 +17,13 @@ p=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24
 smooth=np.zeros(88)
 pad=np.pad(audio,(n//2,n//2))
 for i in range(int(np.ceil(len(audio)*fps/rate))):
-    j=int(i*rate/fps); spec=np.abs(np.fft.rfft(pad[j:j+n]*win))
-    a=np.array([spec[k].max() if len(k) else 0 for k in bands])
-    a=a/(max(a.max(),12)); a=np.clip((a-.12)/.88,0,1)
-    smooth=np.maximum(a,smooth*.76)
+    j=int(i*rate/fps); t=i/fps
+    smooth=np.zeros(88)
+    for note in notes:
+        if note['start']<=t<note['end']: smooth[note['pitch']-21]=1
     im=Image.new('RGB',(W,H),(12,12,12)); d=ImageDraw.Draw(im)
     d.text((W//2,145),'Gödel Loop',font=font,fill='white',anchor='mm')
-    d.text((W//2,220),'P I A N O   V I S U A L I Z E R',font=small,fill=(160,160,160),anchor='mm')
+    d.text((W//2,220),'D U A L - M O D E L   P I A N O',font=small,fill=(160,160,160),anchor='mm')
     for k,m in enumerate(white):
         x=left+k*kw; v=smooth[m-21]; c=int(244-105*v); dy=int(18*v)
         d.rounded_rectangle((x,top+dy,x+kw-2,top+390+dy),radius=4,fill=(c,c,c),outline=(65,65,65),width=1)
