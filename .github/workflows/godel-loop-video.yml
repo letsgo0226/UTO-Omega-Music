@@ -18,15 +18,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate renderer
         run: bash -n projects/godel-loop/render.sh
-      - name: Render if audio exists
+      - name: Render uploaded FLAC
         run: |
-          if [ ! -f 'projects/godel-loop/Godel Loop.wav' ]; then
-            echo 'Source WAV missing; rendering not performed.'
-            exit 1
-          fi
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          bash projects/godel-loop/render.sh
+          test -s projects/godel-loop/Godel-Loop.flac
+          command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
+          bash projects/godel-loop/render.sh projects/godel-loop/Godel-Loop.flac
       - uses: actions/upload-artifact@v4
         with:
           name: godel-loop-video
