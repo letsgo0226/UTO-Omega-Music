@@ -1,0 +1,35 @@
+name: Godel Loop video
+on:
+  pull_request:
+    branches: [main]
+    paths: ['projects/godel-loop/**', '.github/workflows/godel-loop-video.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: godel-loop-video
+  cancel-in-progress: true
+jobs:
+  render:
+    if: github.repository == 'letsgo0226/UTO-Omega-Music' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate renderer
+        run: bash -n projects/godel-loop/render.sh
+      - name: Render if audio exists
+        run: |
+          if [ ! -f 'projects/godel-loop/Godel Loop.wav' ]; then
+            echo 'Source WAV missing; rendering not performed.'
+            exit 1
+          fi
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          bash projects/godel-loop/render.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godel-loop-video
+          path: output/
+          retention-days: 3
+          if-no-files-found: error
